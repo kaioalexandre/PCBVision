@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pcbvision
+      POSTGRES_PASSWORD: pcbvision
+      POSTGRES_DB: pcbvision
+    ports:
+      - "5433:5432"  # 5433 no host evita conflito com PostgreSQL local no Windows
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pcbvision"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://pcbvision:pcbvision@postgres:5432/pcbvision
+      SYNC_DATABASE_URL: postgresql://pcbvision:pcbvision@postgres:5432/pcbvision
+      SECRET_KEY: change-me-in-production
+      DEBUG: "true"
+      DEMO_IMAGES_PATH: /app/demo_data/images
+      IMAGE_STORAGE_PATH: /app/image_storage
+    volumes:
+      - ./backend/demo_data:/app/demo_data
+      - image_storage:/app/image_storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      sh -c "python scripts/seed_demo.py && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  image_storage:
